@@ -5,7 +5,7 @@ prijzen, promoties, loyaltypunten en btw. Het datamodel volgt ARTS POSLog / Reta
 camelCase JSON. Dit is een eerste versie.
 
 ```bash
-./mvnw test                 # 42 tests, inclusief de SLA- en schaaltest
+./mvnw test                 # 43 tests, inclusief de SLA- en schaaltests
 ./mvnw spring-boot:run      # start op :8080 met H2 in-memory en demodata
 ```
 
@@ -105,6 +105,28 @@ De meting met 5 miljoen draai je zo:
 ./mvnw test -Dtest=PersonalCouponTest -DargLine="-Xmx12g -Dscale.promotions=5000000"
 ```
 
+### SLA-test over het volledige pad
+
+`MillionPromotionSlaTest` laadt de promoties via JDBC in een H2-database op schijf, rekent met 4 threads
+in beide modi terwijl 200 delta's en een bulk van 50.000 coupons binnenkomen, en bouwt daarna de index
+opnieuw op uit de database (herstart). In de gewone suite draait hij met 100.000 promoties.
+
+Gemeten met 5.000.051 promoties (4 cores, 12 GB heap, 25 lijnen per mandje):
+
+| Meting | Resultaat |
+|---|---|
+| `CART_PREVIEW` (13.493 berekeningen) | p50 0,26 ms, p99 4,7 ms, p99,9 12,3 ms, max 100 ms |
+| `CHECKOUT_SETTLEMENT` (13.491 berekeningen) | p50 0,25 ms, p99 4,7 ms, p99,9 8,5 ms, max 68 ms |
+| Heap voor de index | 5,7 GB (6,0 GB na herstart) |
+| Eén delta, inclusief database | p50 1,8 ms, p99 8,8 ms |
+| Bulk van 50.000 tijdens belasting | 3,0 s |
+| Eerste keer laden via JDBC | 102 s |
+| Herstart: index opbouwen uit de database | 64 s |
+
+```bash
+./mvnw test -Dtest=MillionPromotionSlaTest -DargLine="-Xmx12g -Dsla.promotions=5000000"
+```
+
 ## API
 
 | Endpoint | Doel |
@@ -159,6 +181,7 @@ Een persoonlijke coupon:
 | 7. Pro-rata en btw over 6%, 12%, 21% | `ProRataTaxTest` |
 | 8. Bulk swap en SLA | `BulkSwapPerformanceTest` |
 | Persoonlijke coupons en schaal | `PersonalCouponTest` |
+| SLA over het volledige pad op promotieschaal | `MillionPromotionSlaTest` |
 | REST, JDBC, herladen van de index, demodata | `ApiIntegrationTest` |
 
 ## Bekende beperkingen
@@ -167,8 +190,10 @@ Een persoonlijke coupon:
 - Missed promotions worden alleen gemeld als een promotie nul keer is toegepast (geen "nog 1 voor de
   volgende staffel").
 - `replaceAll` bij bulk verwijdert en laadt niet in één databasetransactie.
-- De schaalmeting met 5 miljoen coupons draait zonder database. Het JDBC-pad (bulk-insert en het
-  inlezen bij opstart) is op die schaal niet gemeten.
+- De metingen op 5 miljoen zijn gedaan met H2 op schijf, op de service-laag (zonder HTTP en JSON) en
+  niet tegen PostgreSQL.
+- Een herstart met 5 miljoen promoties duurt ongeveer een minuut; in die tijd kan de instantie nog niet
+  rekenen. Bij opstart staan alle records ook even dubbel in het geheugen, dus reken op 12 GB heap.
 - Elke bulk-aanroep kopieert alle shards die hij raakt; laad grote volumes daarom in grote batches of
   via de database bij opstart. Losse delta's hebben dit nadeel niet.
 - Mandbrede promoties zonder klant, coupon, trigger of doel blijven globaal en worden voor elk mandje
