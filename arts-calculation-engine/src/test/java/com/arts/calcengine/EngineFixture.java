@@ -131,6 +131,7 @@ final class EngineFixture {
         private Set<String> triggerCategories;
         private String segment;
         private String coupon;
+        private String customer;
         private RewardKind kind;
         private BigDecimal value;
         private Integer points;
@@ -183,6 +184,11 @@ final class EngineFixture {
 
         Promo coupon(String c) {
             coupon = c;
+            return this;
+        }
+
+        Promo customer(String customerId) {
+            customer = customerId;
             return this;
         }
 
@@ -269,7 +275,7 @@ final class EngineFixture {
         PromotionDefinition build() {
             return new PromotionDefinition(id, "Promotion " + id, "Description " + id, priority,
                     new PromotionDefinition.Qualification(minSpend, minQuantity, triggerItems, triggerCategories,
-                            segment, coupon),
+                            segment, coupon, customer),
                     new PromotionDefinition.Reward(kind, value, points, targetItems, targetCategories,
                             maxRedemptionQuantity, excludeMarkedDown, null),
                     recurrence, maxApplications, stackability, conflictResolution);

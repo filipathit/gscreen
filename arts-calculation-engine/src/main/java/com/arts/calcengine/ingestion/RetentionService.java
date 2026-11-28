@@ -1,7 +1,5 @@
 package com.arts.calcengine.ingestion;
 
-import com.arts.calcengine.domain.PromotionRecord;
-import com.arts.calcengine.index.PromotionIndex;
 import com.arts.calcengine.index.SnapshotHolder;
 import com.arts.calcengine.persistence.RecordStores.PriceRecordStore;
 import com.arts.calcengine.persistence.RecordStores.PromotionRecordStore;
@@ -13,7 +11,6 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 
 /** Drops records whose validity ended more than 8 days ago (7 days of time travel + 1 day buffer). */
 @Service
@@ -43,10 +40,8 @@ public class RetentionService {
             if (removed[0] == 0) {
                 return current;
             }
-            List<PromotionRecord> kept = current.promotions().records().stream()
-                    .filter(r -> !r.validTo().isBefore(cutoff)).toList();
             return current.withPrices(current.prices().filtered(r -> !r.validTo().isBefore(cutoff)))
-                    .withPromotions(PromotionIndex.build(kept));
+                    .withPromotions(current.promotions().filtered(r -> !r.validTo().isBefore(cutoff)));
         });
         if (removed[0] > 0) {
             log.info("Retention removed {} records with validTo before {}", removed[0], cutoff);

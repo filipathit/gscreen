@@ -23,7 +23,7 @@ import com.arts.calcengine.index.Timeline;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -71,7 +71,8 @@ public final class CalculationEngine {
             markedDown[i] = price.markedDown();
         }
         EvaluationContext ctx = EvaluationContext.create(lineNumber, itemId, categoryId, qty, unitPrice, extended,
-                taxRate, markedDown, request.customerContext().segment(), request.customerContext().couponCodes());
+                taxRate, markedDown, request.customerContext().customerId(), request.customerContext().segment(),
+                request.customerContext().couponCodes());
 
         // 2. qualification, redemption and points
         List<RuleState> states = resolveCandidates(snapshot.promotions(), ctx, pricingTime, reference);
@@ -129,43 +130,51 @@ public final class CalculationEngine {
     }
 
     /**
-     * Candidate promotions via the trigger index, each resolved bitemporally per line: a line only
-     * takes part in the promotion version that was valid at that line's pricing timestamp.
+     * Candidate promotions via the index (items and categories in the basket, presented coupon codes,
+     * the customer's personal promotions, basket-wide rules), each resolved bitemporally per line:
+     * a line only takes part in the promotion version that was valid at that line's pricing timestamp.
+     * The work is proportional to the number of candidates, not to the number of promotions that exist.
      */
     private List<RuleState> resolveCandidates(PromotionIndex index, EvaluationContext ctx, long[] pricingTime,
                                               long reference) {
-        int size = index.size();
-        if (size == 0) {
+        if (index.size() == 0) {
             return List.of();
         }
-        boolean[] seen = new boolean[size];
-        int[] candidates = new int[size];
-        int count = 0;
-        for (int o : index.global()) {
-            seen[o] = true;
-            candidates[count++] = o;
-        }
-        for (int i = 0; i < ctx.n; i++) {
-            for (int o : index.byTriggerItem(ctx.itemId[i])) {
-                if (!seen[o]) {
-                    seen[o] = true;
-                    candidates[count++] = o;
-                }
-            }
-            for (int o : index.byTriggerCategory(ctx.categoryId[i])) {
-                if (!seen[o]) {
-                    seen[o] = true;
-                    candidates[count++] = o;
-                }
-            }
-        }
-        Arrays.sort(candidates, 0, count);
-
         int n = ctx.n;
-        List<RuleState> states = new ArrayList<>(count);
+        ArrayList<String> ids = new ArrayList<>(index.global().length + 16);
+        Collections.addAll(ids, index.global());
+        for (int i = 0; i < n; i++) {
+            boolean newItem = true;
+            boolean newCategory = ctx.categoryId[i] != null;
+            for (int j = 0; j < i && (newItem || newCategory); j++) {
+                newItem &= !ctx.itemId[i].equals(ctx.itemId[j]);
+                newCategory &= !ctx.categoryId[i].equals(ctx.categoryId[j]);
+            }
+            if (newItem) {
+                Collections.addAll(ids, index.byItem(ctx.itemId[i]));
+            }
+            if (newCategory) {
+                Collections.addAll(ids, index.byCategory(ctx.categoryId[i]));
+            }
+        }
+        for (String coupon : ctx.coupons) {
+            Collections.addAll(ids, index.byCoupon(coupon));
+        }
+        Collections.addAll(ids, index.byCustomer(ctx.customerId));
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        ids.sort(null); // deterministic order, duplicates adjacent
+
+        List<RuleState> states = new ArrayList<>(ids.size());
         CompiledPromotion[] resolved = new CompiledPromotion[n];
-        for (int c = 0; c < count; c++) {
-            Timeline<CompiledPromotion> timeline = index.timeline(candidates[c]);
+        String previousId = null;
+        for (String id : ids) {
+            if (id.equals(previousId)) {
+                continue;
+            }
+            previousId = id;
+            Timeline<CompiledPromotion> timeline = index.timeline(id);
             boolean any = false;
             for (int i = 0; i < n; i++) {
                 resolved[i] = i > 0 && pricingTime[i] == pricingTime[i - 1] ? resolved[i - 1]

@@ -20,6 +20,14 @@ public final class Qualifications {
         }
     }
 
+    /** Personal promotion: only for the identified customer. */
+    public record CustomerId(String customerId) implements QualificationCondition {
+        @Override
+        public int availableApplications(EvaluationContext ctx, RuleState st) {
+            return customerId.equals(ctx.customerId) ? Integer.MAX_VALUE : 0;
+        }
+    }
+
     public record CouponCode(String code) implements QualificationCondition {
         @Override
         public int availableApplications(EvaluationContext ctx, RuleState st) {

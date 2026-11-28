@@ -91,13 +91,15 @@ class LoyaltyAndMissedPromotionsTest {
                 .promotion(Promo.id("SPEND-50").minSpend("50").fixed("10.00"))
                 .promotion(Promo.id("PANTS-SOCKS").minQuantity(2).triggerCategories("PANTS").percent("50")
                         .targetCategories("SOCKS").maxRedemptionQuantity(1))
-                .promotion(Promo.id("COUPON").coupon("WELCOME").percent("10").targetCategories("PANTS"));
+                .promotion(Promo.id("COUPON").coupon("WELCOME").customer("C1").percent("10")
+                        .targetCategories("PANTS"));
     }
 
     @Test
     void cartPreviewReportsAlmostReachedDiscountsAndPoints() {
-        RetailTransactionResponse r = missedFixture()
-                .preview(line(1, "COFFEE", "KOFFIE", 2), line(2, "PANTS", "PANTS", 2));
+        RetailTransactionResponse r = missedFixture().calculate(CalculationMode.CART_PREVIEW,
+                new CustomerContext("C1", null, null, Set.of()),
+                line(1, "COFFEE", "KOFFIE", 2), line(2, "PANTS", "PANTS", 2));
 
         assertThat(r.missedPromotions()).extracting(MissedPromotionResult::promotionId)
                 .containsExactly("COFFEE-150", "COUPON", "PANTS-SOCKS", "SPEND-50");

@@ -28,6 +28,7 @@ public final class EvaluationContext {
     public final BigDecimal[] extended;
     public final BigDecimal[] taxRate;
     public final boolean[] markedDown;
+    public final String customerId;
     public final String segment;
     public final Set<String> coupons;
     /** Line positions ordered by unit price (ties: line position). */
@@ -56,7 +57,7 @@ public final class EvaluationContext {
     @SuppressWarnings("unchecked")
     public EvaluationContext(int[] lineNumber, String[] itemId, String[] categoryId, int[] qty,
                              BigDecimal[] unitPrice, BigDecimal[] extended, BigDecimal[] taxRate,
-                             boolean[] markedDown, String segment, Set<String> coupons,
+                             boolean[] markedDown, String customerId, String segment, Set<String> coupons,
                              int[] byPriceAsc, int[] byPriceDesc) {
         this.n = lineNumber.length;
         this.lineNumber = lineNumber;
@@ -67,6 +68,7 @@ public final class EvaluationContext {
         this.extended = extended;
         this.taxRate = taxRate;
         this.markedDown = markedDown;
+        this.customerId = customerId;
         this.segment = segment;
         this.coupons = coupons;
         this.byPriceAsc = byPriceAsc;
@@ -86,7 +88,7 @@ public final class EvaluationContext {
 
     public static EvaluationContext create(int[] lineNumber, String[] itemId, String[] categoryId, int[] qty,
                                            BigDecimal[] unitPrice, BigDecimal[] extended, BigDecimal[] taxRate,
-                                           boolean[] markedDown, String segment, Set<String> coupons) {
+                                           boolean[] markedDown, String customerId, String segment, Set<String> coupons) {
         int n = lineNumber.length;
         int[] asc = new int[n];
         for (int i = 0; i < n; i++) {
@@ -107,13 +109,13 @@ public final class EvaluationContext {
             desc[i] = asc[n - 1 - i];
         }
         return new EvaluationContext(lineNumber, itemId, categoryId, qty, unitPrice, extended, taxRate,
-                markedDown, segment, coupons, asc, desc);
+                markedDown, customerId, segment, coupons, asc, desc);
     }
 
     /** Fresh context over the same basket; used to simulate the stand-alone benefit of a promotion. */
     public EvaluationContext pristineCopy() {
         return new EvaluationContext(lineNumber, itemId, categoryId, qty, unitPrice, extended, taxRate,
-                markedDown, segment, coupons, byPriceAsc, byPriceDesc);
+                markedDown, customerId, segment, coupons, byPriceAsc, byPriceDesc);
     }
 
     /** Amount currently due for a line (after line discounts and basket shares). */

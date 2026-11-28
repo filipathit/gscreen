@@ -8,9 +8,11 @@ import com.arts.calcengine.domain.PromotionDefinition;
 import com.arts.calcengine.domain.PromotionRecord;
 import com.arts.calcengine.domain.Times;
 import com.arts.calcengine.engine.CalculationExceptions.InvalidRequestException;
+import com.arts.calcengine.index.CompiledPromotion;
 import com.arts.calcengine.index.EngineSnapshot;
 import com.arts.calcengine.index.PromotionIndex;
 import com.arts.calcengine.index.SnapshotHolder;
+import com.arts.calcengine.index.Timeline;
 import com.arts.calcengine.persistence.RecordStores.PromotionRecordStore;
 import org.springframework.stereotype.Service;
 
@@ -38,8 +40,8 @@ public class DefaultPromotionIngestionService implements PromotionIngestionServi
         Instant now = clock.instant();
         int[] applied = new int[1];
         EngineSnapshot next = snapshots.update(current -> {
-            List<PromotionRecord> existing = replaceAll ? List.of() : current.promotions().records();
-            Map<String, List<PromotionRecord>> byId = group(existing);
+            PromotionIndex base = replaceAll ? PromotionIndex.EMPTY : current.promotions();
+            Map<String, List<PromotionRecord>> byId = new HashMap<>();
             List<PromotionRecord> fresh = new ArrayList<>(items.size());
             for (PromotionBulkItem item : items) {
                 require(item != null && item.definition() != null, "definition is required");
@@ -47,7 +49,7 @@ public class DefaultPromotionIngestionService implements PromotionIngestionServi
                 validate(item.definition(), deleted);
                 require(item.validFrom() != null, "validFrom is required for " + item.definition().promotionId());
                 List<PromotionRecord> versions = byId.computeIfAbsent(item.definition().promotionId(),
-                        k -> new ArrayList<>());
+                        k -> versions(base, k));
                 Instant createdAt = item.createdAt() != null ? item.createdAt()
                         : item.validFrom().isBefore(now) ? item.validFrom() : now;
                 long version = item.version() != null ? item.version() : maxVersion(versions) + 1;
@@ -75,9 +77,7 @@ public class DefaultPromotionIngestionService implements PromotionIngestionServi
             }
             store.insertAll(fresh);
             applied[0] = fresh.size();
-            List<PromotionRecord> all = new ArrayList<>(existing);
-            all.addAll(fresh);
-            return current.withPromotions(PromotionIndex.build(all)); // shadow build, then atomic swap
+            return current.withPromotions(base.withRecords(fresh)); // shadow build, then atomic swap
         });
         return new IngestionResult(items.size(), applied[0], items.size() - applied[0], next.generation());
     }
@@ -87,7 +87,7 @@ public class DefaultPromotionIngestionService implements PromotionIngestionServi
         Instant now = clock.instant();
         int[] applied = new int[1];
         EngineSnapshot next = snapshots.update(current -> {
-            Map<String, List<PromotionRecord>> byId = group(current.promotions().records());
+            Map<String, List<PromotionRecord>> byId = new HashMap<>();
             List<PromotionRecord> fresh = new ArrayList<>(deltas.size() * 2);
             for (PromotionDelta delta : deltas) {
                 require(delta != null && delta.definition() != null, "definition is required");
@@ -97,7 +97,7 @@ public class DefaultPromotionIngestionService implements PromotionIngestionServi
                 require(delta.effectiveTimestamp() != null, "effectiveTimestamp is required for " + id);
                 Instant effective = Times.millis(delta.effectiveTimestamp());
                 Instant createdAt = delta.createdAt() != null ? delta.createdAt() : now;
-                List<PromotionRecord> versions = byId.computeIfAbsent(id, k -> new ArrayList<>());
+                List<PromotionRecord> versions = byId.computeIfAbsent(id, k -> versions(current.promotions(), k));
                 PromotionRecord previous = null;
                 for (PromotionRecord e : versions) {
                     if (!e.validFrom().isAfter(effective) && e.validTo().isAfter(effective)
@@ -141,12 +141,16 @@ public class DefaultPromotionIngestionService implements PromotionIngestionServi
         return new IngestionResult(deltas.size(), applied[0], deltas.size() - applied[0], next.generation());
     }
 
-    private static Map<String, List<PromotionRecord>> group(List<PromotionRecord> records) {
-        Map<String, List<PromotionRecord>> byId = new HashMap<>();
-        for (PromotionRecord r : records) {
-            byId.computeIfAbsent(r.promotionId(), k -> new ArrayList<>()).add(r);
+    /** Existing versions of one promotion, read from its timeline (no scan over all promotions). */
+    private static List<PromotionRecord> versions(PromotionIndex index, String promotionId) {
+        List<PromotionRecord> versions = new ArrayList<>(2);
+        Timeline<CompiledPromotion> timeline = index.timeline(promotionId);
+        if (timeline != null) {
+            for (CompiledPromotion cp : timeline.records()) {
+                versions.add(cp.record());
+            }
         }
-        return byId;
+        return versions;
     }
 
     private static long maxVersion(List<PromotionRecord> versions) {

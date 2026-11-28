@@ -48,6 +48,9 @@ public final class MissedPromotionEvaluator {
     private MissedPromotionResult analyze(EvaluationContext ctx, RuleState st) {
         PromotionRule rule = st.rule;
         PromotionDefinition.Qualification q = rule.definition.qualification();
+        if (q.customerId() != null && !q.customerId().equals(ctx.customerId)) {
+            return null; // someone else's personal promotion
+        }
         if (q.customerSegment() != null && !q.customerSegment().equals(ctx.segment)) {
             return null; // not actionable from the cart
         }

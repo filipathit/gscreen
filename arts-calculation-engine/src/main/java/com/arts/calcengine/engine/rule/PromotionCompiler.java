@@ -24,6 +24,9 @@ public final class PromotionCompiler {
         }
 
         List<QualificationCondition> conditions = new ArrayList<>(4);
+        if (q.customerId() != null) {
+            conditions.add(new Qualifications.CustomerId(q.customerId()));
+        }
         if (q.customerSegment() != null) {
             conditions.add(new Qualifications.CustomerSegment(q.customerSegment()));
         }

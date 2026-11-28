@@ -27,10 +27,14 @@ public record PromotionDefinition(String promotionId, String name, String descri
         conflictResolution = conflictResolution == null ? ConflictResolution.PRIORITY : conflictResolution;
     }
 
-    /** Trigger side: decides whether (and how often) the basket qualifies. */
+    /**
+     * Trigger side: decides whether (and how often) the basket qualifies.
+     * {@code customerId} binds the promotion to one customer (personal coupon or personal offer).
+     */
     public record Qualification(BigDecimal minSpendAmount, Integer minQuantity, Set<String> triggerItemIds,
-                                Set<String> triggerCategoryIds, String customerSegment, String couponCode) {
-        public static final Qualification NONE = new Qualification(null, null, null, null, null, null);
+                                Set<String> triggerCategoryIds, String customerSegment, String couponCode,
+                                String customerId) {
+        public static final Qualification NONE = new Qualification(null, null, null, null, null, null, null);
 
         public Qualification {
             triggerItemIds = sorted(triggerItemIds);

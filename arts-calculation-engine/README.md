@@ -5,7 +5,7 @@ prijzen, promoties, loyaltypunten en btw. Het datamodel volgt ARTS POSLog / Reta
 camelCase JSON. Dit is een eerste versie.
 
 ```bash
-./mvnw test                 # 37 tests, inclusief de SLA-test
+./mvnw test                 # 42 tests, inclusief de SLA- en schaaltest
 ./mvnw spring-boot:run      # start op :8080 met H2 in-memory en demodata
 ```
 
@@ -34,8 +34,10 @@ seed/         DataSeeder met historische scenario's
   herbouwd. Schrijvers wachten alleen op elkaar, lezers wachten nooit.
 - `Timeline`: per sleutel alle versies gesorteerd op `validFrom`; opzoeken is een binaire zoektocht
   gevolgd door een korte terugwaartse scan die stopt zodra geen eerder venster de tijd nog kan dekken.
-- `PromotionIndex`: promoties zijn bij het bouwen al gecompileerd en geïndexeerd op trigger-artikel en
-  trigger-categorie, zodat een mandje alleen relevante promoties evalueert.
+- `PromotionIndex`: promoties zijn bij het bouwen al gecompileerd en staan onder hun meest selectieve
+  sleutel (zie "Persoonlijke coupons en schaal"), zodat een mandje alleen relevante promoties evalueert.
+- `ShardedMap`: de indexen zijn onveranderlijke hashmaps in 1024 shards. Een delta kopieert alleen de
+  geraakte shards, niet de hele index.
 - Het rekenpad werkt kolomsgewijs op arrays per orderlijn, met gedeelde `BigDecimal`-constanten en
   zonder reflectie. Requests draaien op virtual threads.
 
@@ -66,6 +68,42 @@ seed/         DataSeeder met historische scenario's
 | Punten | `POINTS_PER_AMOUNT` (basis, op netto lijnbedrag), `POINTS_FIXED` en `POINTS_MULTIPLIER` (bonus). Punten raken totalen en btw niet. `stackableWithDiscounts=false` sluit afgeprijsde lijnen uit. |
 | Btw | Prijzen zijn inclusief btw; btw per lijn = totaal x tarief / (100 + tarief), geaggregeerd per tarief. |
 | Missed promotions | Alleen bij `CART_PREVIEW`. Een bedragsdrempel geldt als "bijna gehaald" vanaf 50%. |
+
+## Persoonlijke coupons en schaal
+
+Een promotie met `qualification.customerId` is gebonden aan één klant. Met ook een `couponCode` is het
+een persoonlijke coupon (klant én code nodig); zonder code is het een persoonlijk aanbod dat automatisch
+wordt toegepast.
+
+Elke promotieversie staat onder precies één sleutel in de index:
+
+| Promotie | Sleutel | Kandidaat wanneer |
+|---|---|---|
+| Klantgebonden | `customerId` | die klant in `customerContext.customerId` staat |
+| Coupon zonder klant | `couponCode` | de code in `couponCodes` staat |
+| Met trigger-artikelen/-categorieën | trigger | zo'n artikel of categorie in het mandje zit |
+| Alleen doelartikelen/-categorieën | doel | zo'n artikel of categorie in het mandje zit |
+| Mandbreed | globaal | altijd |
+
+Gevolgen voor missed promotions: `MISSING_COUPON_CODE` wordt gemeld voor persoonlijke coupons van de
+klant die nog niet in het mandje zitten. Publieke coupons worden zonder code niet gemeld.
+
+De engine is stateless en houdt dus geen inwisselingen bij. Een ingewisselde of ingetrokken coupon
+verwijder je met een promotie-delta (`deleted: true`); een herberekening van de oorspronkelijke order
+ziet de coupon dan nog steeds.
+
+Gemeten met `PersonalCouponTest` (zonder database, 25 lijnen, 50 gewone promoties, 2 coupons per klant):
+
+| Persoonlijke coupons | Laden | Heap | Berekening p50 / p99 | Eén delta p50 / p99 |
+|---|---|---|---|---|
+| 200.000 (standaard in de suite) | 1,1 s | 0,2 GB | 0,18 ms / 0,55 ms | 0,10 ms / 0,52 ms |
+| 5.000.000 | 26 s | 5,4 GB | 0,16 ms / 1,0 ms | 2,7 ms / 4,1 ms |
+
+De meting met 5 miljoen draai je zo:
+
+```bash
+./mvnw test -Dtest=PersonalCouponTest -DargLine="-Xmx12g -Dscale.promotions=5000000"
+```
 
 ## API
 
@@ -101,6 +139,16 @@ Een promotie in JSON:
    "recurrencePolicy": "REPEATABLE", "stackabilityPolicy": "EXCLUSIVE", "conflictResolution": "PRIORITY"}}
 ```
 
+Een persoonlijke coupon:
+
+```json
+{"validFrom": "2026-01-01T00:00:00Z",
+ "definition": {
+   "promotionId": "PC-1001-VERJAARDAG", "name": "Verjaardagscoupon",
+   "qualification": {"customerId": "KLANT-1001", "couponCode": "VERJAARDAG-1001", "minSpendAmount": 25},
+   "reward": {"kind": "FIXED_AMOUNT_DISCOUNT", "value": 5}}}
+```
+
 ## Tests
 
 | Eis | Testklasse |
@@ -110,6 +158,7 @@ Een promotie in JSON:
 | 5. Loyaltypunten en retour, 6. missed promotions en modi | `LoyaltyAndMissedPromotionsTest` |
 | 7. Pro-rata en btw over 6%, 12%, 21% | `ProRataTaxTest` |
 | 8. Bulk swap en SLA | `BulkSwapPerformanceTest` |
+| Persoonlijke coupons en schaal | `PersonalCouponTest` |
 | REST, JDBC, herladen van de index, demodata | `ApiIntegrationTest` |
 
 ## Bekende beperkingen
@@ -118,5 +167,11 @@ Een promotie in JSON:
 - Missed promotions worden alleen gemeld als een promotie nul keer is toegepast (geen "nog 1 voor de
   volgende staffel").
 - `replaceAll` bij bulk verwijdert en laadt niet in één databasetransactie.
+- De schaalmeting met 5 miljoen coupons draait zonder database. Het JDBC-pad (bulk-insert en het
+  inlezen bij opstart) is op die schaal niet gemeten.
+- Elke bulk-aanroep kopieert alle shards die hij raakt; laad grote volumes daarom in grote batches of
+  via de database bij opstart. Losse delta's hebben dit nadeel niet.
+- Mandbrede promoties zonder klant, coupon, trigger of doel blijven globaal en worden voor elk mandje
+  geëvalueerd; hou dat aantal klein.
 - Retouren worden doorgerekend als herberekening van de resterende lijnen; negatieve aantallen worden
   niet ondersteund.
