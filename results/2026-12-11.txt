@@ -1,0 +1,17 @@
+sources: universe=StaticUniverse  prices=TiingoPrices  fundamentals=EdgarFundamentals  point_in_time=True  universe_pit=False
+
+Screen as of 2026-12-11: 3 survivors
+  CRWD   cagr3y=  29.0% mom12-1=  67.3% qtrs=24 r40=  56.2% dilution=   0.7%
+         untested: leverage (no EBITDA), squeeze (no short interest), size (no market cap)
+  CAVA   cagr3y=  27.9% mom12-1=  24.2% qtrs=8 r40=  30.1% dilution=   0.0%
+         untested: leverage (no EBITDA), squeeze (no short interest), size (no market cap)
+  ANET   cagr3y=  27.1% mom12-1=  37.4% qtrs=19 r40=  75.7% dilution=   0.2%
+         untested: leverage (no EBITDA), squeeze (no short interest), size (no market cap)
+Rejected: 7
+  ADBE   [durability] 3y revenue CAGR   10.5% below floor; 0/4 quarters above   15.0% YoY (latest quarter   12.9%)
+  AMD    [durability] 3y revenue CAGR   13.6% below floor
+  CRM    [durability] 3y revenue CAGR    9.8% below floor; 0/4 quarters above   15.0% YoY (latest quarter   13.4%)
+  CRWV   [durability] no 3y revenue history
+  AXON   [momentum] 12-1 momentum  -49.8% below floor
+  APP    [momentum] 12-1 momentum  -36.2% below floor
+  AVGO   [momentum] 12-1 momentum   -4.3% below floor
